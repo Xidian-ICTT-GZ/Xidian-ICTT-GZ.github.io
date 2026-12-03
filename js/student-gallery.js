@@ -69,7 +69,7 @@
     list.className = 'student-gallery-list';
     if (duplicate) list.setAttribute('aria-hidden', 'true');
 
-    for (const [index, photo] of pictures.entries()) {
+    for (const photo of pictures) {
       const item = document.createElement('li');
       const card = document.createElement('button');
       card.className = 'student-gallery-card';
@@ -78,16 +78,13 @@
       if (duplicate) card.tabIndex = -1;
 
       const image = document.createElement('img');
-      image.addEventListener('error', () => { card.textContent = '查看大图'; }, { once: true });
       image.alt = '';
-      // The two ends of each list can be visible when the loop starts.
-      image.loading = index < 7 || index >= pictures.length - 2 ? 'eager' : 'lazy';
       image.decoding = 'async';
       image.draggable = false;
-      image.src = photo.thumbnail;
+      image.dataset.thumbnail = photo.thumbnail;
       card.append(image);
       card.addEventListener('pointerenter', event => {
-        if (event.pointerType !== 'mouse' || dialog.open) return;
+        if (event.pointerType !== 'mouse' || dialog.open || !card.classList.contains('has-thumbnail')) return;
         closePreview();
         previewTimer = setTimeout(() => showPreview(card, photo), 160);
       });
@@ -99,15 +96,46 @@
     return list;
   }
 
-  async function render(pictures) {
+  function loadRowThumbnails(row) {
+    function startRow() {
+      clearTimeout(startTimer);
+      row.classList.remove('is-waiting');
+    }
+
+    // Let placeholders roll even if every initial request is slow or fails.
+    const startTimer = setTimeout(startRow, 750);
+    let prioritizedVisibleImage = false;
+    const preload = new IntersectionObserver((entries, observer) => {
+      const viewport = row.getBoundingClientRect();
+      for (const { target: image, isIntersecting, boundingClientRect: bounds } of entries) {
+        if (!isIntersecting) continue;
+        observer.unobserve(image);
+
+        if (bounds.right <= viewport.left || bounds.left >= viewport.right) {
+          image.fetchPriority = 'low';
+        } else if (!prioritizedVisibleImage) {
+          image.fetchPriority = 'high';
+          prioritizedVisibleImage = true;
+        }
+        image.src = image.dataset.thumbnail;
+        image.decode().then(() => {
+          image.parentElement.classList.add('has-thumbnail');
+          startRow();
+        }, () => {});
+      }
+    }, { root: row, rootMargin: '0px 480px' });
+    for (const image of row.querySelectorAll('img')) preload.observe(image);
+    thumbnailObservers.push(preload);
+  }
+
+  function render(pictures) {
     closePreview();
     rowSizeObserver.disconnect();
     for (const observer of thumbnailObservers.splice(0)) observer.disconnect();
     photos.replaceChildren();
-    gallery.classList.toggle('student-gallery-preparing', Boolean(pictures.length));
     photos.hidden = !pictures.length;
-    status.hidden = false;
-    status.textContent = pictures.length ? '正在加载照片…' : '暂无照片';
+    status.hidden = Boolean(pictures.length);
+    status.textContent = '暂无照片';
     toggle.hidden = true;
     if (!pictures.length) return;
 
@@ -132,6 +160,7 @@
       row.setAttribute('role', 'group');
       row.setAttribute('aria-label', `第 ${index + 1} 行照片`);
       row.classList.toggle('is-rolling', images.length > 1);
+      row.classList.toggle('is-waiting', images.length > 1);
 
       const track = document.createElement('div');
       track.className = 'student-gallery-track';
@@ -141,32 +170,10 @@
       row.append(track);
       photos.append(row);
       rowSizeObserver.observe(list);
-
-      const preload = new IntersectionObserver((entries, observer) => {
-        for (const { target, isIntersecting } of entries) {
-          if (!isIntersecting) continue;
-          target.loading = 'eager';
-          observer.unobserve(target);
-        }
-      }, { root: row, rootMargin: '0px 600px' });
-      for (const image of row.querySelectorAll('img[loading="lazy"]')) preload.observe(image);
-      thumbnailObservers.push(preload);
+      loadRowThumbnails(row);
     });
 
     updateDuration();
-    const visibleImages = [...photos.children].flatMap(row => {
-      const viewport = row.getBoundingClientRect();
-      return [...row.querySelectorAll('img')].filter(image => {
-        const bounds = image.getBoundingClientRect();
-        return bounds.right > viewport.left && bounds.left < viewport.right;
-      });
-    });
-    await Promise.allSettled(visibleImages.map(image => {
-      image.loading = 'eager';
-      return image.decode();
-    }));
-    status.hidden = true;
-    gallery.classList.remove('student-gallery-preparing');
   }
 
   async function loadGallery() {
@@ -196,7 +203,7 @@
       }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const { photos: entries } = await response.json();
-      await render(entries.map(entry => ({
+      render(entries.map(entry => ({
         src: new URL(entry.src, response.url).href,
         thumbnail: new URL(entry.thumbnail, response.url).href,
         alt: entry.alt,
