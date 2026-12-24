@@ -5,39 +5,46 @@ The Homepage of the ICTT Lab-Guangzhou, Xidian University
 
 ## 学生页「团队影像」
 
-### 更新线上图廊
+### 日常更新只需一条命令
 
-把可公开的照片添加到 `imgs/student-gallery/`。可以使用子文件夹。删除或替换照片也在同一目录完成。随后在仓库根目录执行下面的命令。
+把可公开的照片放入 `imgs/student-gallery/`，可以使用子文件夹。支持 JPEG、PNG、WebP、GIF 和 AVIF（取决于 Pillow 的解码支持）。在仓库根目录执行下面的命令。
 
 ```sh
 python3 tools/publish_student_gallery.py
 ```
 
-首次使用需为运行脚本的 Python 安装 Pillow（`python3 -m pip install Pillow`），并准备可在本仓库发布 Release 和运行 Actions 的 GitHub 登录。脚本优先使用当前环境中的 `GH_TOKEN` 或 `GITHUB_TOKEN`，也可以使用 Git 已保存的 HTTPS 登录凭据。
+看到「线上图廊已更新」后，刷新[团队成员页](https://xidian.work/students.html)即可。本地双击 `students.html` 也能看到更新。无需另跑本地脚本、手写文件名或提交照片到 Git。
 
-脚本会重新扫描目录，生成宽、高分别不超过 1200、900 像素的公开大图、640 × 480 缩略图和索引，再把它们打包成 `student-gallery.zip`，上传到带版本的 GitHub Release。随后脚本启动 GitHub Actions，校验并解包附件，部署到 [xidian.work 的团队成员页](https://xidian.work/students.html)。终端显示「线上图廊已更新」后刷新网页。若 Release 已发布但部署尚未完成，可去 [Actions](https://github.com/Xidian-ICTT-GZ/Xidian-ICTT-GZ.github.io/actions) 查看进度。若启动部署失败，在同一页面选择 `Deploy Xidian lab website` → `Run workflow`，使用 `main` 分支重新部署即可。
+**首次准备**　安装 Pillow（`python3 -m pip install Pillow`），并使用能在本仓库发布 Release 和运行 Actions 的 GitHub 账号。脚本优先使用环境变量 `GH_TOKEN` 或 `GITHUB_TOKEN`，也可使用 Git 已保存的 HTTPS 登录凭据。
 
-照片和本地缓存由 Git 忽略，更新照片无需提交代码或手工修改索引。每个 Release 都包含完整的公开图廊。浏览器按需加载缩略图，放大时加载公开大图。公开版会重新编码为静态 JPEG，本地原文件可继续保留。
+**请保留完整的本地照片目录。** 每个 Release 都包含当前目录中的全部公开照片。删除照片再发布，线上也会移除该照片。换电脑或新克隆仓库时，先从原电脑复制完整的 `imgs/student-gallery/`（含隐藏文件）。此目录由 Git 忽略。
 
-### 本地更新与查看
+### 发布时脚本会做什么
 
-1. **管理照片。** 在仓库里的 `imgs/student-gallery/` 中添加、删除或替换照片。可以用子文件夹分类，脚本会一并扫描。支持 JPEG、PNG、WebP、GIF 和 AVIF。图廊统一以 4:3 显示缩略图，点击照片可看原图。
-2. **更新图廊。** 首次使用或每次增删、替换照片后，在终端进入仓库根目录（包含 `students.html` 的目录），执行下面的命令。
+1. **识别新增和替换。** 脚本按相对路径和文件内容识别变动，发布成功后更新本地记录 `imgs/student-gallery/.gallery-published.json`。如果缺少这份记录，脚本会先比对线上索引中的图片标识。替换同名照片能被识别，单纯修改文件时间不会触发压缩。已发布且未变的原图即使超过 2 MB 也保持原样。
+2. **压缩超过 2 MB 的新照片。** 上限为每张 2,000,000 字节。脚本先调整 JPEG 质量，必要时再等比缩小尺寸。符合上限的本地文件保持原样。超限的 JPEG 保留原文件名，其他超限格式转为同名 `.jpg`，取首帧、透明处填白。遇到重名冲突时，先给照片改名再重试。
+3. **检查黑图并备份。** 脚本检查新增或替换的原图、压缩结果、公开大图和缩略图。整批检查通过后，才把需要替换的原件备份到 `imgs/student-gallery/.originals/<发布版本>/`，再将压缩版放回图廊。隐藏目录不会进入轮播或 Release。确认照片合适后，可将备份移到其他存储位置。
+4. **更新本地与线上图廊。** 脚本更新离线索引和缩略图，把公开大图（最大 1200 × 900）、缩略图（640 × 480）和索引打包成 `student-gallery.zip`，上传至 [GitHub Release](https://github.com/Xidian-ICTT-GZ/Xidian-ICTT-GZ.github.io/releases)，再启动 GitHub Actions 部署。公开图片均为静态 JPEG，浏览器按需加载。
 
-   ```sh
-   python3 tools/update_student_gallery.py
-   ```
+若上传失败，已压缩的本地照片和备份会保留。解决网络或登录问题后重新运行命令即可。若 Release 已发布但页面未更新，可到 [Actions](https://github.com/Xidian-ICTT-GZ/Xidian-ICTT-GZ.github.io/actions) 查看进度。若启动部署失败，可选择 `Deploy Xidian lab website` → `Run workflow`，使用 `main` 分支重新部署。
 
-   等终端显示「学生图廊已更新，共 N 张照片」。脚本会重新扫描目录，给新增或替换的照片生成缩略图，并重建索引。未更改照片的缩略图会从缓存复用。删除的照片会从索引中移除。
-3. **打开学生页。** 在 Finder 或文件管理器里双击 `students.html`。如果页面已经打开，刷新一次。四行图廊可直接离线播放，鼠标悬停只暂停当前行。
+### 只在本地预览（可选）
 
-照片和生成的 `imgs/student-gallery/.gallery-cache/` 都由 Git 忽略。新检出仓库时，先把照片复制到固定目录，再运行更新命令。macOS 可用系统自带的 `sips` 生成缩略图，其他系统可用 `python3 -m pip install Pillow` 获得缩略图支持。
+如果只想预览，下面的命令仅刷新本地索引和缩略图，不压缩原图、不执行发布检查，也不上传。
+
+```sh
+python3 tools/update_student_gallery.py
+```
+
+等终端显示「学生图廊已更新，共 N 张照片」，双击 `students.html` 或刷新已打开的页面。图廊以 4:3 显示缩略图，悬停只暂停当前行，点击可查看大图。未更改的缩略图从 `.gallery-cache/` 复用。仅本地预览时，macOS 也可用系统自带的 `sips` 生成缩略图。
 
 每次打开或刷新页面，图廊都会随机打乱照片并均匀分配到各行。每张照片只分配到一行，各行使用相同的循环周期，相邻行反向滚动。照片充足时，图廊会铺开到较宽的展示区。照片较少时，同一张照片可能在一行的两端各露出一部分。照片少于八张时，页面会减少行数，让每条滚动行至少有两张照片。
 
 ### 黑图修复与排查
 
-此前有 16 张原图能正常打开，但 macOS 的 `sips` 直接缩放其中的 JPEG 时生成了全黑缩略图。更新脚本现在会先重新编码 JPEG，再缩放。这个处理自动用于后续新增的 JPEG，原图仍保留在照片目录里。修复时也升级了缩略图缓存版本，第一次运行会重建缩略图，避开旧缓存。
+部分手机 JPEG 带有 HDR 辅助图，直接用 `sips` 缩放曾产生全黑图片。发布脚本使用 Pillow 读取主图、校正方向，并重新解码检查生成的 JPEG。若至少 99.5% 的像素亮度不超过 8（满值 255），脚本会报告可疑文件及处理阶段，并在替换本地照片和上传前停止。损坏或无法解码的图片也会中止发布。
+
+遇到「疑似黑图」时，先打开提示的原图。若确为坏图，请替换或移出图廊。若是极暗的夜景或带 HDR 的手机照片，请确认画面，必要时调整亮度并重新导出为普通 sRGB JPEG，再运行发布命令。黑图检测是亮度筛查，不能判断照片内容是否正确。
 
 如果本地预览仍看到黑图，可按下面的顺序排查。
 

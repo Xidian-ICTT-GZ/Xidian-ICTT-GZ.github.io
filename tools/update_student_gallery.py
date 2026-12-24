@@ -79,7 +79,7 @@ def page_url(path):
     return "./" + quote(path.relative_to(SITE_ROOT).as_posix())
 
 
-def update_gallery():
+def update_gallery(verified_thumbnails=None):
     cache = GALLERY_FOLDER / ".gallery-cache"
     cache.mkdir(parents=True, exist_ok=True)
     sips = which("sips")
@@ -90,7 +90,13 @@ def update_gallery():
             version = f"{THUMBNAIL_VERSION}:{path.relative_to(GALLERY_FOLDER)}:{metadata.st_mtime_ns}:{metadata.st_size}"
             name = hashlib.sha256(os.fsencode(version)).hexdigest() + ".jpg"
             thumbnail = cache / name
-            if not thumbnail.is_file():
+            if verified_thumbnails is not None and path in verified_thumbnails:
+                # A newly published photo should also use the checked preview offline,
+                # even when a stale or black thumbnail exists under this cache key.
+                prepared = staging / name
+                prepared.write_bytes(verified_thumbnails[path])
+                prepared.replace(thumbnail)
+            elif not thumbnail.is_file():
                 prepared = staging / name
                 if write_thumbnail(path, prepared, sips):
                     prepared.replace(thumbnail)

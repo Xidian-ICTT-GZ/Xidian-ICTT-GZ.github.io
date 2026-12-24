@@ -3,11 +3,11 @@
 import argparse
 from datetime import datetime, timezone
 import hashlib
-from io import BytesIO
 import json
 import os
 from pathlib import Path
 import re
+from shutil import copy2
 import subprocess
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
@@ -16,7 +16,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
-from update_student_gallery import GALLERY_FOLDER, SITE_ROOT, gallery_files
+from update_student_gallery import GALLERY_FOLDER, SITE_ROOT, gallery_files, update_gallery
 
 REPO = "Xidian-ICTT-GZ/Xidian-ICTT-GZ.github.io"
 SITE = "https://xidian.work"
@@ -25,51 +25,104 @@ VERSION_PREFIX = "site-gallery-"
 ASSET_PATH = re.compile(r"(?:photos|thumbnails)/[0-9a-f]{24}\.jpg")
 
 
-def jpeg_bytes(image, quality):
-    with BytesIO() as output:
-        image.save(output, "JPEG", quality=quality, optimize=True)
-        return output.getvalue()
+def published_sources(offline):
+    record = GALLERY_FOLDER / ".gallery-published.json"
+    if record.is_file():
+        return json.loads(record.read_text(encoding="utf-8")), {}
+    if offline:
+        return {}, {}
 
-
-def pack_gallery(destination, version):
+    print("首次运行，正在对照线上已发布的图廊…", flush=True)
+    request = Request(f"{SITE}/gallery/gallery.json", headers={"Cache-Control": "no-cache"})
     try:
-        from PIL import Image, ImageOps
+        with urlopen(request, timeout=30) as response:
+            entries = json.load(response)["photos"]
+        legacy = {entry["src"]: entry["thumbnail"] for entry in entries}
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ValueError(f"无法核对线上图廊，未处理本地照片。请稍后重试：{error}") from error
+    return {}, legacy
+
+
+def save_published_sources(fingerprints):
+    with TemporaryDirectory(dir=GALLERY_FOLDER, prefix=".publish-") as staging:
+        record = Path(staging) / ".gallery-published.json"
+        record.write_text(json.dumps(fingerprints, ensure_ascii=False), encoding="utf-8")
+        record.replace(GALLERY_FOLDER / record.name)
+
+
+def apply_compression(changes, version):
+    if not changes:
+        return
+    backups = GALLERY_FOLDER / ".originals" / version
+    backups.mkdir(parents=True, exist_ok=False)
+    for source, target, staged, original_hash in changes:
+        if hashlib.sha256(source.read_bytes()).hexdigest() != original_hash:
+            raise ValueError(f"处理期间照片已变动，请重试：{source.name}")
+        if target != source and target.exists():
+            raise ValueError(f"目标文件已存在，请先重命名：{target.name}")
+        backup = backups / source.relative_to(GALLERY_FOLDER)
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        copy2(source, backup)
+    print(f"原图已备份到 {backups}", flush=True)
+    for source, target, staged, _ in changes:
+        staged.replace(target)
+        if target != source:
+            source.unlink()
+
+
+def pack_gallery(destination, version, *, publish_local=False):
+    try:
+        from PIL import Image
+        from gallery_photos import asset_name, prepare_photo
     except ImportError as error:
         raise ValueError("请先安装 Pillow：python3 -m pip install Pillow") from error
 
     if not GALLERY_FOLDER.is_dir():
         raise ValueError(f"找不到照片目录：{GALLERY_FOLDER}")
 
-    photos = []
-    with ZipFile(destination, "w") as archive:
-        for source, _ in gallery_files(GALLERY_FOLDER):
-            relative = source.relative_to(GALLERY_FOLDER)
-            try:
-                with Image.open(source) as image:
-                    image.draft("RGB", (1200, 900))
-                    oriented = ImageOps.exif_transpose(image)
-                    oriented.thumbnail((1200, 900), Image.Resampling.LANCZOS)
-                    if "A" in oriented.getbands() or "transparency" in oriented.info:
-                        rgba = oriented.convert("RGBA")
-                        published = Image.new("RGB", rgba.size, "white")
-                        published.paste(rgba, mask=rgba.getchannel("A"))
-                    else:
-                        published = oriented.convert("RGB")
-                    large = jpeg_bytes(published, 82)
-                    preview = jpeg_bytes(ImageOps.fit(published, (640, 480), Image.Resampling.LANCZOS), 78)
-            except (OSError, Image.DecompressionBombError) as error:
-                raise ValueError(f"无法读取照片：{relative}") from error
+    previous, legacy = published_sources(offline=not publish_local)
+    photos, changes = [], []
+    fingerprints, verified = {}, {}
+    # Stage on the same volume for atomic replacement. Hidden directories are
+    # excluded from gallery_files, including backups and the local preview cache.
+    with TemporaryDirectory(prefix=".prepare-", dir=GALLERY_FOLDER if publish_local else None) as temp:
+        with ZipFile(destination, "w") as archive:
+            for source, metadata in gallery_files(GALLERY_FOLDER):
+                relative = source.relative_to(GALLERY_FOLDER)
+                try:
+                    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+                    known = previous.get(relative.as_posix()) == digest
+                    large, preview, data, changed = prepare_photo(source, relative, known, legacy)
+                    target = source
+                    if data is not None:
+                        if source.suffix.lower() not in {".jpg", ".jpeg"}:
+                            target = source.with_suffix(".jpg")
+                            if target.exists() or target in verified:
+                                raise ValueError(f"请先解决同名文件冲突：{target.name}")
+                        staged = Path(temp) / f"{len(changes)}.jpg"
+                        staged.write_bytes(data)
+                        changes.append((source, target, staged, digest))
+                        digest = hashlib.sha256(data).hexdigest()
+                        print(f"{relative}：{metadata.st_size:,} → {len(data):,} 字节", flush=True)
+                    if changed:
+                        verified[target] = preview
+                except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
+                    raise ValueError(f"照片处理失败（{relative}）：{error}") from error
 
-            asset_id = hashlib.sha256(os.fsencode(relative) + b"\0" + large + preview).hexdigest()[:24]
-            src = f"photos/{asset_id}.jpg"
-            thumbnail = f"thumbnails/{asset_id}.jpg"
-            archive.writestr(src, large)
-            archive.writestr(thumbnail, preview)
-            photos.append({"src": src, "thumbnail": thumbnail, "alt": source.stem})
-        archive.writestr("gallery.json", json.dumps({"version": version, "photos": photos}, ensure_ascii=False))
+                fingerprints[target.relative_to(GALLERY_FOLDER).as_posix()] = digest
+                name = asset_name(target.relative_to(GALLERY_FOLDER), large, preview)
+                src, thumbnail = f"photos/{name}", f"thumbnails/{name}"
+                archive.writestr(src, large)
+                archive.writestr(thumbnail, preview)
+                photos.append({"src": src, "thumbnail": thumbnail, "alt": target.stem})
+            archive.writestr("gallery.json", json.dumps({"version": version, "photos": photos}, ensure_ascii=False))
 
+        if publish_local:
+            apply_compression(changes, version)
+            update_gallery(verified_thumbnails=verified)
+    print(f"检查 {len(verified)} 张，压缩 {len(changes)} 张，已发布且未变动 {len(photos) - len(verified)} 张。")
     print(f"已打包 {len(photos)} 张照片，发布包 {destination.stat().st_size / 2**20:.1f} MiB。", flush=True)
-    return len(photos)
+    return fingerprints
 
 
 def extract_gallery(source, destination, version):
@@ -194,8 +247,9 @@ def main():
             token = github_token()
             with TemporaryDirectory() as temporary:
                 archive = Path(temporary) / ARCHIVE_NAME
-                count = pack_gallery(archive, version)
-                publish(archive, version, count, token)
+                fingerprints = pack_gallery(archive, version, publish_local=True)
+                publish(archive, version, len(fingerprints), token)
+                save_published_sources(fingerprints)
             if not args.no_wait:
                 wait_for_site(version)
     except (ValueError, OSError) as error:
