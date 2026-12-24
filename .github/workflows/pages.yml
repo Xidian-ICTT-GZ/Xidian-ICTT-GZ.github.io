@@ -30,7 +30,7 @@ jobs:
       - name: Prepare static site
         run: |
           mkdir -p _site/imgs
-          cp -a index.html people.html students.html publication.html news.html contact.html css js CNAME _site/
+          cp -a index.html people.html students.html publication.html news.html news contact.html css js CNAME _site/
           for path in imgs/*; do
             if [[ "$path" != imgs/student-gallery ]]; then
               cp -a -- "$path" _site/imgs/
@@ -53,6 +53,18 @@ jobs:
             gh release download "$tag" --pattern 'student-gallery.zip' --dir "$RUNNER_TEMP"
             python3 tools/publish_student_gallery.py --extract "$RUNNER_TEMP/student-gallery.zip" _site/gallery "$tag"
           fi
+
+      - name: Include the three CSCloud news photos from the public gallery
+        run: |
+          # Match the local article paths using only the current Release's public JPEGs.
+          [[ -f _site/gallery/gallery.json ]] || exit 0
+          mkdir -p _site/imgs/student-gallery
+          for name in CSCloud26-01 CSCloud26-02 CSCloud26-03; do
+            src=$(jq -r --arg name "$name" 'first(.photos[] | select(.alt == $name) | .src)' _site/gallery/gallery.json)
+            if [[ -n "$src" ]]; then
+              cp "_site/gallery/$src" "_site/imgs/student-gallery/$name.jpg"
+            fi
+          done
 
       - uses: actions/upload-pages-artifact@v4
         id: artifact
