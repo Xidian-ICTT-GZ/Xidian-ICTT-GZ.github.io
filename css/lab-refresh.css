@@ -55,7 +55,7 @@ a:focus-visible, .menu-trigger:focus-visible { outline:3px solid #d89c4b; outlin
 #paper ol > li::marker { color:var(--blue); font-weight:700; }
 #paper .publication-title { margin:2px 0; color:var(--blue); }
 #paper .publication-resources { margin-top:3px; }
-.award-name { color:#c41e2a; font-weight:700; }
+#paper .award-name { color:#c41e2a; font-weight:700; }
 #paper .publication-icon {
   width:1.1em;
   height:1.1em;
