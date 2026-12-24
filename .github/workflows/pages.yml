@@ -54,12 +54,12 @@ jobs:
             python3 tools/publish_student_gallery.py --extract "$RUNNER_TEMP/student-gallery.zip" _site/gallery "$tag"
           fi
 
-      - name: Include the three CSCloud news photos from the public gallery
+      - name: Include news and sharing photos from the public gallery
         run: |
-          # Match the local article paths using only the current Release's public JPEGs.
+          # Keep stable image URLs for the article and Open Graph previews.
           [[ -f _site/gallery/gallery.json ]] || exit 0
           mkdir -p _site/imgs/student-gallery
-          for name in CSCloud26-01 CSCloud26-02 CSCloud26-03; do
+          for name in CSCloud26-01 CSCloud26-02 CSCloud26-03 Xidian26-09 Xidian26-11; do
             src=$(jq -r --arg name "$name" 'first(.photos[] | select(.alt == $name) | .src)' _site/gallery/gallery.json)
             if [[ -n "$src" ]]; then
               cp "_site/gallery/$src" "_site/imgs/student-gallery/$name.jpg"
