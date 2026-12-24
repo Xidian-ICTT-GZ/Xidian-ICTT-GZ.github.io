@@ -67,3 +67,13 @@ python3 tools/student_gallery_server.py
 ```
 
 在浏览器打开终端显示的地址。
+
+## GitHub 推送超时怎么办
+
+先正常执行 `git push`。如果通过 HTTPS 连接 `github.com` 超时，确认本机代理已开启，再用单次代理重试。
+
+```sh
+git -c http.proxy=http://127.0.0.1:4780 push
+```
+
+`4780` 是本机的 HTTP 代理端口，其他电脑请按实际端口替换。`-c` 只对本次命令生效，不修改全局或仓库配置，执行结束后无需还原。
