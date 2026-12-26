@@ -101,6 +101,10 @@
 }
 .feature-photos > figure:only-child { grid-column: 1 / -1; max-width: 780px; margin-inline: auto; }
 .feature-photos:not(:has(figure)) { display: none; }
+@media (min-width: 701px) {
+  /* Match the heights of the portrait certificate and the landscape group photo. */
+  .certificate-pair { grid-template-columns: 714fr 1661fr; }
+}
 .other-work section { border-top: 1px solid var(--line); padding-block: 35px 42px; }
 .feature h3 { font-size: clamp(21px, 2vw, 25px); line-height: 1.55; margin-bottom: 16px; text-wrap: balance; }
 .paper-reference { margin-top: 22px; padding-left: 18px; border-left: 3px solid #c5dce2; }

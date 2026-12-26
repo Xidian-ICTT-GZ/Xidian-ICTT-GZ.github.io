@@ -16,7 +16,7 @@
       link.href = link.dataset.fallback;
       delete link.dataset.fallback;
       photo.src = link.href;
-      photo.alt = figure.querySelector('figcaption').textContent = 'IEEE CSCloud 2026 颁奖与学术报告现场';
+      photo.alt = figure.querySelector('figcaption').textContent;
       figure.classList.add('feature-panorama');
     }
     photo.addEventListener('error', handleMissingPhoto);

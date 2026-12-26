@@ -56,13 +56,15 @@ jobs:
 
       - name: Include news and sharing photos from the public gallery
         run: |
-          # Keep stable image URLs for the article and Open Graph previews.
+          # Keep the exact filenames used by articles and Open Graph, including .JPG.
           [[ -f _site/gallery/gallery.json ]] || exit 0
           mkdir -p _site/imgs/student-gallery
-          for name in CSCloud26-01 CSCloud26-02 CSCloud26-03 Xidian26-09 Xidian26-11; do
-            src=$(jq -r --arg name "$name" 'first(.photos[] | select(.alt == $name) | .src)' _site/gallery/gallery.json)
+          grep -hoE 'imgs/student-gallery/[A-Za-z0-9_-]+\.[Jj][Pp][Gg]' _site/*.html _site/news/*.html |
+          sort -u | while IFS= read -r path; do
+            file="${path##*/}"
+            src=$(jq -r --arg name "${file%.*}" 'first(.photos[] | select(.alt == $name) | .src)' _site/gallery/gallery.json)
             if [[ -n "$src" ]]; then
-              cp "_site/gallery/$src" "_site/imgs/student-gallery/$name.jpg"
+              cp "_site/gallery/$src" "_site/$path"
             fi
           done
 
